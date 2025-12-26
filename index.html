@@ -1,0 +1,1160 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>モンスト専用ガチャシミュレーター | ホシ玉・キュピーン対応</title>
+  <meta name="description" content="モンストのガチャ確率をシミュレーション。ホシ玉・キュピーンシステムに完全対応。必要オーブ数や獲得確率を計算できます。">
+  <meta name="keywords" content="モンスト, ガチャ, シミュレーター, 確率, オーブ, ホシ玉, キュピーン">
+  <meta property="og:title" content="モンスト専用ガチャシミュレーター">
+  <meta property="og:description" content="ホシ玉・キュピーン対応！モンストのガチャ確率をシミュレーションできます。">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Reggae+One&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { 
+      font-family: 'Reggae One', 'Helvetica Neue', Arial, sans-serif;
+      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+      min-height: 100vh;
+      color: #fff;
+    }
+    #root { min-height: 100vh; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useCallback, useMemo, useEffect } = React;
+
+    // Twitter投稿機能
+    function shareToTwitter(text) {
+      const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`;
+      window.open(url, '_blank', 'width=550,height=420');
+    }
+
+    // ガチャシミュレーションロジック
+    class GachaSimulator {
+      constructor(config) {
+        this.config = {
+          orbsPerPull: 5,
+          star4Rate: 0.88,
+          star5Rate: 0.12,
+          targetStar5Rate: config.targetRate || 0.006,
+          fragmentsPerStar4: 1,
+          fragmentsForHoshitama: 50,
+          cupeenRateEarly: 0.01,
+          cupeenRateLate: 0.25,
+          cupeenThreshold: 3,
+          initialFragments: config.initialFragments || 0,
+          ...config
+        };
+        this.targetRateInHoshitama = this.config.targetStar5Rate / this.config.star5Rate;
+        this.reset();
+      }
+
+      reset() {
+        this.orbsUsed = 0;
+        this.targetObtained = 0;
+        this.fragments = this.config.initialFragments;
+        this.hoshitamaCount = 0;
+        this.totalPulls = 0;
+        this.hoshitamaPulls = 0;
+        this.cupeenCount = 0;
+        this.normalTargetCount = 0;
+        this.hoshitamaTargetCount = 0;
+      }
+
+      pullNormalGacha() {
+        this.orbsUsed += this.config.orbsPerPull;
+        this.totalPulls += 1;
+        const roll = Math.random();
+        if (roll < this.config.targetStar5Rate) {
+          this.normalTargetCount++;
+          return true;
+        } else if (roll >= this.config.star5Rate) {
+          this.fragments += this.config.fragmentsPerStar4;
+        }
+        return false;
+      }
+
+      pullHoshitamaGacha() {
+        this.hoshitamaCount += 1;
+        this.hoshitamaPulls += 1;
+        const cupeenRate = this.hoshitamaCount <= this.config.cupeenThreshold
+          ? this.config.cupeenRateEarly
+          : this.config.cupeenRateLate;
+        if (Math.random() < cupeenRate) {
+          this.hoshitamaCount = 0;
+          this.cupeenCount++;
+          return true;
+        }
+        if (Math.random() < this.targetRateInHoshitama) {
+          this.hoshitamaTargetCount++;
+          return true;
+        }
+        return false;
+      }
+
+      simulateUntilTarget(targetCount) {
+        this.reset();
+        const fragmentThreshold = this.config.fragmentsForHoshitama;
+        while (this.targetObtained < targetCount) {
+          while (this.fragments >= fragmentThreshold && this.targetObtained < targetCount) {
+            this.fragments -= fragmentThreshold;
+            if (this.pullHoshitamaGacha()) this.targetObtained++;
+          }
+          if (this.targetObtained >= targetCount) break;
+          if (this.pullNormalGacha()) this.targetObtained++;
+        }
+        return {
+          orbsUsed: this.orbsUsed,
+          totalPulls: this.totalPulls,
+          hoshitamaPulls: this.hoshitamaPulls,
+          cupeenCount: this.cupeenCount,
+          normalTargetCount: this.normalTargetCount,
+          hoshitamaTargetCount: this.hoshitamaTargetCount
+        };
+      }
+
+      simulateWithOrbLimit(orbLimit) {
+        this.reset();
+        const fragmentThreshold = this.config.fragmentsForHoshitama;
+        while (this.orbsUsed < orbLimit) {
+          while (this.fragments >= fragmentThreshold) {
+            this.fragments -= fragmentThreshold;
+            if (this.pullHoshitamaGacha()) this.targetObtained++;
+          }
+          if (this.orbsUsed >= orbLimit) break;
+          if (this.pullNormalGacha()) this.targetObtained++;
+        }
+        return {
+          targetObtained: this.targetObtained,
+          totalPulls: this.totalPulls,
+          hoshitamaPulls: this.hoshitamaPulls,
+          cupeenCount: this.cupeenCount,
+          normalTargetCount: this.normalTargetCount,
+          hoshitamaTargetCount: this.hoshitamaTargetCount
+        };
+      }
+    }
+
+    // シミュレーション実行関数（オーブ計算モード）
+    function runOrbSimulation(targetCount, targetRate, numSimulations, initialFragments, onProgress) {
+      const simulator = new GachaSimulator({ targetRate, initialFragments });
+      const orbsResults = [];
+      const pullsResults = [];
+      const hoshitamaResults = [];
+      const cupeenResults = [];
+      const normalTargetResults = [];
+      const hoshitamaTargetResults = [];
+
+      const progressInterval = Math.max(1, Math.floor(numSimulations / 10));
+
+      for (let i = 0; i < numSimulations; i++) {
+        const result = simulator.simulateUntilTarget(targetCount);
+        orbsResults.push(result.orbsUsed);
+        pullsResults.push(result.totalPulls);
+        hoshitamaResults.push(result.hoshitamaPulls);
+        cupeenResults.push(result.cupeenCount);
+        normalTargetResults.push(result.normalTargetCount);
+        hoshitamaTargetResults.push(result.hoshitamaTargetCount);
+
+        if (onProgress && (i + 1) % progressInterval === 0) {
+          onProgress(Math.round(((i + 1) / numSimulations) * 100));
+        }
+      }
+
+      const sum = arr => arr.reduce((a, b) => a + b, 0);
+      const mean = arr => sum(arr) / arr.length;
+      const sortedOrbs = [...orbsResults].sort((a, b) => a - b);
+      const percentile = (p) => sortedOrbs[Math.floor(sortedOrbs.length * p)];
+
+      const curvePoints = [];
+      const step = Math.max(1, Math.floor(sortedOrbs.length / 100));
+      for (let i = 0; i < sortedOrbs.length; i += step) {
+        curvePoints.push({
+          orbs: sortedOrbs[i],
+          percent: (1 - (i + 1) / sortedOrbs.length) * 100
+        });
+      }
+      if (curvePoints[curvePoints.length - 1]?.orbs !== sortedOrbs[sortedOrbs.length - 1]) {
+        curvePoints.push({ orbs: sortedOrbs[sortedOrbs.length - 1], percent: 0 });
+      }
+
+      const calculateLuckPercentile = (actualOrbs) => {
+        if (actualOrbs <= 0) return null;
+        let count = 0;
+        for (let i = 0; i < sortedOrbs.length; i++) {
+          if (sortedOrbs[i] <= actualOrbs) count++;
+          else break;
+        }
+        return (count / sortedOrbs.length) * 100;
+      };
+
+      return {
+        config: { targetCount, targetRate, numSimulations, initialFragments },
+        orbs: {
+          mean: mean(orbsResults),
+          median: percentile(0.5),
+          min: sortedOrbs[0],
+          max: sortedOrbs[sortedOrbs.length - 1],
+          percentiles: { p10: percentile(0.1), p50: percentile(0.5), p90: percentile(0.9) },
+          curvePoints
+        },
+        pulls: { mean: mean(pullsResults) },
+        hoshitama: { mean: mean(hoshitamaResults) },
+        breakdown: {
+          normalTarget: mean(normalTargetResults),
+          hoshitamaTarget: mean(hoshitamaTargetResults),
+          cupeen: mean(cupeenResults)
+        },
+        calculateLuckPercentile
+      };
+    }
+
+    // シミュレーション実行関数（確率計算モード）
+    function runProbabilitySimulation(orbLimit, targetRate, numSimulations, initialFragments, onProgress) {
+      const simulator = new GachaSimulator({ targetRate, initialFragments });
+      const obtainedResults = [];
+      const hoshitamaResults = [];
+      const cupeenResults = [];
+      const normalTargetResults = [];
+      const hoshitamaTargetResults = [];
+
+      const progressInterval = Math.max(1, Math.floor(numSimulations / 10));
+
+      for (let i = 0; i < numSimulations; i++) {
+        const result = simulator.simulateWithOrbLimit(orbLimit);
+        obtainedResults.push(result.targetObtained);
+        hoshitamaResults.push(result.hoshitamaPulls);
+        cupeenResults.push(result.cupeenCount);
+        normalTargetResults.push(result.normalTargetCount);
+        hoshitamaTargetResults.push(result.hoshitamaTargetCount);
+
+        if (onProgress && (i + 1) % progressInterval === 0) {
+          onProgress(Math.round(((i + 1) / numSimulations) * 100));
+        }
+      }
+
+      const sum = arr => arr.reduce((a, b) => a + b, 0);
+      const mean = arr => sum(arr) / arr.length;
+
+      const distribution = {};
+      let maxObtained = 0;
+      let minObtained = Infinity;
+      for (const count of obtainedResults) {
+        distribution[count] = (distribution[count] || 0) + 1;
+        if (count > maxObtained) maxObtained = count;
+        if (count < minObtained) minObtained = count;
+      }
+
+      const probabilities = {};
+      const cumulativeProbabilities = {};
+      for (let i = 0; i <= maxObtained; i++) {
+        probabilities[i] = ((distribution[i] || 0) / numSimulations) * 100;
+      }
+      let cumulative = 100;
+      for (let i = 0; i <= maxObtained; i++) {
+        cumulativeProbabilities[i] = cumulative;
+        cumulative -= probabilities[i];
+      }
+
+      const histogram = [];
+      for (let i = 0; i <= Math.min(maxObtained, 15); i++) {
+        histogram.push({ count: i, percent: probabilities[i] || 0 });
+      }
+
+      return {
+        config: { orbLimit, targetRate, numSimulations, initialFragments },
+        obtained: {
+          mean: mean(obtainedResults),
+          min: minObtained,
+          max: maxObtained,
+          probabilities,
+          cumulativeProbabilities,
+          histogram
+        },
+        hoshitama: { mean: mean(hoshitamaResults) },
+        breakdown: {
+          normalTarget: mean(normalTargetResults),
+          hoshitamaTarget: mean(hoshitamaTargetResults),
+          cupeen: mean(cupeenResults)
+        }
+      };
+    }
+
+    // 運勢メッセージ取得
+    function getLuckMessage(percentile) {
+      if (percentile <= 20) {
+        return { emoji: '😆', text: '超ラッキー！', prefix: '上位', color: '#4ade80', bg: 'rgba(74, 222, 128, 0.2)' };
+      }
+      if (percentile <= 40) {
+        return { emoji: '😊', text: '運が良い！', prefix: '上位', color: '#22c55e', bg: 'rgba(34, 197, 94, 0.2)' };
+      }
+      if (percentile <= 60) {
+        return { emoji: '🙂', text: '普通', prefix: '', color: '#fbbf24', bg: 'rgba(251, 191, 36, 0.2)' };
+      }
+      if (percentile <= 80) {
+        return { emoji: '😞', text: '運が悪い...', prefix: '下位', color: '#fb923c', bg: 'rgba(251, 146, 60, 0.2)' };
+      }
+      return { emoji: '😭', text: '大爆死...', prefix: '下位', color: '#f87171', bg: 'rgba(248, 113, 113, 0.2)' };
+    }
+
+    // 確率モード用メッセージ
+    function getProbabilityLuckMessage(probability) {
+      if (probability >= 80) {
+        return { emoji: '😆', text: '余裕で達成できそう！', color: '#4ade80' };
+      }
+      if (probability >= 60) {
+        return { emoji: '😊', text: '達成できそう！', color: '#22c55e' };
+      }
+      if (probability >= 40) {
+        return { emoji: '🙂', text: '五分五分...', color: '#fbbf24' };
+      }
+      if (probability >= 20) {
+        return { emoji: '😞', text: '厳しいかも...', color: '#fb923c' };
+      }
+      return { emoji: '😭', text: 'かなり厳しい...', color: '#f87171' };
+    }
+
+    // カスタムスライダーコンポーネント
+    function SliderWithTicks({ value, onChange, min, max, ticks, unit, inputWidth = '90px' }) {
+      const [inputValue, setInputValue] = useState(String(value));
+      const [isFocused, setIsFocused] = useState(false);
+
+      useEffect(() => {
+        if (!isFocused) {
+          setInputValue(String(value));
+        }
+      }, [value, isFocused]);
+
+      const handleInputChange = (e) => {
+        setInputValue(e.target.value);
+      };
+
+      const handleInputFocus = () => {
+        setIsFocused(true);
+        setInputValue('');
+      };
+
+      const handleInputBlur = () => {
+        setIsFocused(false);
+        const num = parseInt(inputValue);
+        if (isNaN(num) || num < min) {
+          setInputValue(String(min));
+          onChange(min);
+        } else if (num > max) {
+          setInputValue(String(max));
+          onChange(max);
+        } else {
+          setInputValue(String(num));
+          onChange(num);
+        }
+      };
+
+      const handleInputKeyDown = (e) => {
+        if (e.key === 'Enter') {
+          e.target.blur();
+        }
+      };
+
+      const handleSliderChange = (e) => {
+        const num = parseInt(e.target.value);
+        setInputValue(String(num));
+        onChange(num);
+      };
+
+      return (
+        <div className="slider-container">
+          <div className="slider-with-input">
+            <input
+              type="text"
+              inputMode="numeric"
+              className="slider-input"
+              value={inputValue}
+              onChange={handleInputChange}
+              onFocus={handleInputFocus}
+              onBlur={handleInputBlur}
+              onKeyDown={handleInputKeyDown}
+              style={{ width: inputWidth }}
+            />
+            <span className="slider-input-unit">{unit}</span>
+            <div className="slider-wrapper">
+              <input
+                type="range"
+                className="slider"
+                min={min}
+                max={max}
+                value={value}
+                onChange={handleSliderChange}
+              />
+              <div className="slider-ticks-overlay">
+                {ticks.map((tick) => {
+                  const percent = ((tick - min) / (max - min)) * 100;
+                  return (
+                    <div
+                      key={tick}
+                      className="slider-tick-item"
+                      style={{ left: `${percent}%` }}
+                    >
+                      <div className="tick-mark" />
+                      <span className="tick-label">{tick}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // 数値入力コンポーネント
+    function NumberInput({ value, onChange, min, max, unit, inputWidth = '110px', helperText, allowZero = false }) {
+      const [inputValue, setInputValue] = useState(String(value));
+      const [isFocused, setIsFocused] = useState(false);
+
+      useEffect(() => {
+        if (!isFocused) {
+          setInputValue(String(value));
+        }
+      }, [value, isFocused]);
+
+      const handleInputChange = (e) => {
+        setInputValue(e.target.value);
+      };
+
+      const handleInputFocus = () => {
+        setIsFocused(true);
+        setInputValue('');
+      };
+
+      const handleInputBlur = () => {
+        setIsFocused(false);
+        const num = parseInt(inputValue);
+        const minVal = allowZero ? 0 : min;
+        if (isNaN(num) || num < minVal) {
+          setInputValue(String(minVal));
+          onChange(minVal);
+        } else if (num > max) {
+          setInputValue(String(max));
+          onChange(max);
+        } else {
+          setInputValue(String(num));
+          onChange(num);
+        }
+      };
+
+      const handleInputKeyDown = (e) => {
+        if (e.key === 'Enter') {
+          e.target.blur();
+        }
+      };
+
+      return (
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <input
+              type="text"
+              inputMode="numeric"
+              className="slider-input"
+              value={inputValue}
+              onChange={handleInputChange}
+              onFocus={handleInputFocus}
+              onBlur={handleInputBlur}
+              onKeyDown={handleInputKeyDown}
+              style={{ width: inputWidth }}
+            />
+            <span className="slider-input-unit">{unit}</span>
+          </div>
+          {helperText && <div className="helper-box">{helperText}</div>}
+        </div>
+      );
+    }
+
+    // 曲線グラフコンポーネント
+    function CurveDistributionChart({ curvePoints, mean, percentiles, min, max, actualOrbs, luckPercentile }) {
+      const width = 320;
+      const height = 220;
+      const padding = { top: 25, right: 20, bottom: 60, left: 50 };
+      const chartWidth = width - padding.left - padding.right;
+      const chartHeight = height - padding.top - padding.bottom;
+
+      const xScale = (orbs) => padding.left + ((orbs - min) / (max - min)) * chartWidth;
+      const yScale = (percent) => padding.top + chartHeight - (percent / 100) * chartHeight;
+
+      const generateSmoothPath = (points) => {
+        if (points.length < 2) return '';
+        let path = `M ${xScale(points[0].orbs)} ${yScale(points[0].percent)}`;
+        for (let i = 1; i < points.length; i++) {
+          const prev = points[i - 1];
+          const curr = points[i];
+          const prevX = xScale(prev.orbs);
+          const prevY = yScale(prev.percent);
+          const currX = xScale(curr.orbs);
+          const currY = yScale(curr.percent);
+          const cpX = (prevX + currX) / 2;
+          path += ` Q ${cpX} ${prevY} ${currX} ${currY}`;
+        }
+        return path;
+      };
+
+      const pathData = generateSmoothPath(curvePoints);
+      const areaPath = pathData + ` L ${xScale(max)} ${yScale(0)} L ${xScale(min)} ${yScale(0)} Z`;
+      const meanX = xScale(mean);
+      const actualX = actualOrbs > 0 ? xScale(Math.min(Math.max(actualOrbs, min), max)) : null;
+      const actualY = luckPercentile !== null ? yScale(100 - luckPercentile) : null;
+
+      return (
+        <div className="curve-chart-container">
+          <div className="chart-title">運勢分布グラフ</div>
+          <div className="chart-subtitle">左側ほど運が良い！右側ほど運が悪い...</div>
+          
+          <svg viewBox={`0 0 ${width} ${height}`} className="curve-svg">
+            <defs>
+              <linearGradient id="areaGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#4ade80" stopOpacity="0.4" />
+                <stop offset="50%" stopColor="#fbbf24" stopOpacity="0.3" />
+                <stop offset="100%" stopColor="#f87171" stopOpacity="0.2" />
+              </linearGradient>
+              <linearGradient id="lineGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#4ade80" />
+                <stop offset="50%" stopColor="#fbbf24" />
+                <stop offset="100%" stopColor="#f87171" />
+              </linearGradient>
+              <filter id="glow">
+                <feGaussianBlur stdDeviation="2" result="coloredBlur"/>
+                <feMerge>
+                  <feMergeNode in="coloredBlur"/>
+                  <feMergeNode in="SourceGraphic"/>
+                </feMerge>
+              </filter>
+            </defs>
+
+            {[0, 25, 50, 75, 100].map(p => (
+              <g key={p}>
+                <line x1={padding.left} y1={yScale(p)} x2={width - padding.right} y2={yScale(p)} stroke="rgba(255,255,255,0.1)" strokeWidth="1" />
+                <text x={padding.left - 8} y={yScale(p)} fill="rgba(255,255,255,0.6)" fontSize="10" textAnchor="end" dominantBaseline="middle">{p}%</text>
+              </g>
+            ))}
+
+            <path d={areaPath} fill="url(#areaGradient)" />
+            <path d={pathData} fill="none" stroke="url(#lineGradient)" strokeWidth="3" strokeLinecap="round" filter="url(#glow)" />
+
+            <line x1={meanX} y1={padding.top} x2={meanX} y2={height - padding.bottom} stroke="#ffd700" strokeWidth="2" strokeDasharray="6,3" />
+            <text x={meanX} y={padding.top - 8} fill="#ffd700" fontSize="11" textAnchor="middle" fontWeight="bold">期待値</text>
+
+            {actualX !== null && actualY !== null && (
+              <>
+                <line x1={actualX} y1={padding.top} x2={actualX} y2={height - padding.bottom} stroke="#00ffff" strokeWidth="2" strokeDasharray="4,2" />
+                <circle cx={actualX} cy={actualY} r="6" fill="#00ffff" stroke="#fff" strokeWidth="2" filter="url(#glow)" />
+              </>
+            )}
+
+            <text x={xScale(min)} y={height - padding.bottom + 18} fill="rgba(255,255,255,0.6)" fontSize="10" textAnchor="start">{min.toLocaleString()}</text>
+            <text x={xScale((min + max) / 2)} y={height - padding.bottom + 18} fill="rgba(255,255,255,0.6)" fontSize="10" textAnchor="middle">{Math.round((min + max) / 2).toLocaleString()}</text>
+            <text x={xScale(max)} y={height - padding.bottom + 18} fill="rgba(255,255,255,0.6)" fontSize="10" textAnchor="end">{max.toLocaleString()}</text>
+            <text x={width / 2} y={height - padding.bottom + 35} fill="rgba(255,255,255,0.5)" fontSize="11" textAnchor="middle">必要オーブ数</text>
+            <text x={padding.left + 15} y={height - 8} fill="#4ade80" fontSize="10" textAnchor="start" fontWeight="bold">← 運が良い</text>
+            <text x={width - padding.right - 15} y={height - 8} fill="#f87171" fontSize="10" textAnchor="end" fontWeight="bold">運が悪い →</text>
+            <text x={12} y={height / 2 - 10} fill="rgba(255,255,255,0.5)" fontSize="11" textAnchor="middle" transform={`rotate(-90, 12, ${height / 2 - 10})`}>運の良さ</text>
+          </svg>
+
+          <div className="curve-legend">
+            <div className="legend-item">
+              <div className="legend-line" style={{ background: '#ffd700' }} />
+              <span>期待値</span>
+            </div>
+            {actualOrbs > 0 && (
+              <div className="legend-item">
+                <div className="legend-dot" style={{ background: '#00ffff' }} />
+                <span>あなたの結果</span>
+              </div>
+            )}
+          </div>
+
+          <div className="curve-insight">
+            <div className="insight-row" style={{ background: 'rgba(74, 222, 128, 0.15)' }}>
+              <span className="insight-label" style={{ color: '#4ade80' }}>上位10%の人</span>
+              <span className="insight-value good">{percentiles.p10.toLocaleString()}個以下</span>
+            </div>
+            <div className="insight-row">
+              <span className="insight-label">半数の人</span>
+              <span className="insight-value">{percentiles.p50.toLocaleString()}個以下</span>
+            </div>
+            <div className="insight-row" style={{ background: 'rgba(248, 113, 113, 0.15)' }}>
+              <span className="insight-label" style={{ color: '#f87171' }}>下位10%の人</span>
+              <span className="insight-value bad">{percentiles.p90.toLocaleString()}個以上</span>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // 棒グラフコンポーネント
+    function BarChart({ histogram, desiredCount }) {
+      const maxPercent = Math.max(...histogram.map(h => h.percent), 1);
+      const width = 340;
+      const height = 200;
+      const padding = { top: 20, right: 15, bottom: 45, left: 40 };
+      const chartWidth = width - padding.left - padding.right;
+      const chartHeight = height - padding.top - padding.bottom;
+      const barWidth = chartWidth / histogram.length * 0.7;
+      const barGap = chartWidth / histogram.length * 0.15;
+      const yTicks = [0, Math.round(maxPercent / 2), Math.round(maxPercent)];
+      
+      return (
+        <div className="bar-chart-container">
+          <div className="chart-title">獲得数の分布</div>
+          <div className="chart-subtitle">各獲得数になる確率</div>
+          
+          <svg viewBox={`0 0 ${width} ${height}`} className="bar-svg">
+            <line x1={padding.left} y1={padding.top} x2={padding.left} y2={height - padding.bottom} stroke="rgba(255,255,255,0.4)" strokeWidth="2" />
+            <line x1={padding.left} y1={height - padding.bottom} x2={width - padding.right} y2={height - padding.bottom} stroke="rgba(255,255,255,0.4)" strokeWidth="2" />
+            
+            {yTicks.map((tick, i) => {
+              const y = padding.top + chartHeight - (tick / maxPercent) * chartHeight;
+              return (
+                <g key={i}>
+                  <line x1={padding.left - 5} y1={y} x2={padding.left} y2={y} stroke="rgba(255,255,255,0.5)" strokeWidth="1" />
+                  <line x1={padding.left} y1={y} x2={width - padding.right} y2={y} stroke="rgba(255,255,255,0.1)" strokeWidth="1" />
+                  <text x={padding.left - 8} y={y} fill="rgba(255,255,255,0.7)" fontSize="10" textAnchor="end" dominantBaseline="middle">{tick.toFixed(0)}%</text>
+                </g>
+              );
+            })}
+            
+            {histogram.map((item, index) => {
+              const isTarget = item.count === desiredCount;
+              const barColor = isTarget ? '#ffd700' : 'rgba(255, 255, 255, 0.4)';
+              const barHeight = (item.percent / maxPercent) * chartHeight;
+              const x = padding.left + index * (barWidth + barGap * 2) + barGap;
+              const y = padding.top + chartHeight - barHeight;
+              
+              return (
+                <g key={item.count}>
+                  <rect x={x} y={y} width={barWidth} height={Math.max(barHeight, 2)} fill={barColor} rx="3" style={{ filter: isTarget ? 'drop-shadow(0 0 8px rgba(255, 215, 0, 0.6))' : 'none' }} />
+                  <text x={x + barWidth / 2} y={height - padding.bottom + 15} fill={isTarget ? '#ffd700' : 'rgba(255,255,255,0.7)'} fontSize="10" textAnchor="middle" fontWeight={isTarget ? 'bold' : 'normal'}>{item.count}</text>
+                </g>
+              );
+            })}
+            
+            <text x={width / 2} y={height - 5} fill="rgba(255,255,255,0.6)" fontSize="11" textAnchor="middle">獲得数（体）</text>
+            <text x={12} y={height / 2} fill="rgba(255,255,255,0.6)" fontSize="11" textAnchor="middle" transform={`rotate(-90, 12, ${height / 2})`}>確率</text>
+          </svg>
+          
+          <div className="bar-legend">
+            <div className="legend-item">
+              <div className="legend-box" style={{ background: '#ffd700' }} />
+              <span>希望の獲得数</span>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // メインコンポーネント
+    function MonstGachaSimulator() {
+      const [mode, setMode] = useState('orb');
+      const [targetCount, setTargetCount] = useState(1);
+      const [actualOrbs, setActualOrbs] = useState(0);
+      const [orbLimit, setOrbLimit] = useState(500);
+      const [desiredCount, setDesiredCount] = useState(1);
+      const [targetRate, setTargetRate] = useState(0.6);
+      const [initialFragments, setInitialFragments] = useState(0);
+      const [numSimulations, setNumSimulations] = useState(10000);
+      const [isRunning, setIsRunning] = useState(false);
+      const [progress, setProgress] = useState(0);
+      const [results, setResults] = useState(null);
+      const [showAdvanced, setShowAdvanced] = useState(false);
+
+      // Twitter投稿テキスト生成
+      const generateTweetText = useCallback(() => {
+        if (!results) return '';
+        
+        if (results.mode === 'orb') {
+          const luckPercentile = actualOrbs > 0 ? results.calculateLuckPercentile(actualOrbs) : null;
+          let text = `【ホシ玉・キュピーン対応！モンスト専用ガチャシミュレーター】\n\n`;
+          text += `排出率${results.config.targetRateDisplay}%のキャラを${results.config.targetCount}体引くには...\n\n`;
+          text += `📊 期待値: ${Math.round(results.orbs.mean).toLocaleString()}個（${Math.round(results.orbs.mean / 5)}連分）\n`;
+          text += `📈 中央値: ${results.orbs.median.toLocaleString()}個\n`;
+          
+          if (luckPercentile !== null) {
+            const displayPercentile = luckPercentile <= 50 ? luckPercentile : 100 - luckPercentile;
+            const luckText = luckPercentile <= 20 ? '超ラッキー！😆' :
+                            luckPercentile <= 40 ? '運が良い！😊' :
+                            luckPercentile <= 60 ? '普通🙂' :
+                            luckPercentile <= 80 ? '運が悪い...😞' : '大爆死...😭';
+            text += `\n🎯 私の結果: ${actualOrbs.toLocaleString()}個使用\n`;
+            text += `→ ${luckPercentile <= 50 ? '上位' : '下位'}${displayPercentile.toFixed(1)}% ${luckText}\n`;
+          }
+          
+          text += `\n#モンスト\n#モンスト専用ガチャシミュレーター`;
+          return text;
+        } else {
+          const desiredProb = results.obtained.cumulativeProbabilities[results.config.desiredCount] || 0;
+          let text = `【ホシ玉・キュピーン対応！モンスト専用ガチャシミュレーター】\n\n`;
+          text += `排出率${results.config.targetRateDisplay}%のキャラを\n`;
+          text += `オーブ${results.config.orbLimit.toLocaleString()}個で引くと...\n\n`;
+          text += `📊 平均獲得数: ${results.obtained.mean.toFixed(2)}体\n`;
+          text += `🎯 ${results.config.desiredCount}体の達成率: ${desiredProb.toFixed(1)}%\n`;
+          
+          const emoji = desiredProb >= 80 ? '😆' : desiredProb >= 60 ? '😊' : desiredProb >= 40 ? '🙂' : desiredProb >= 20 ? '😞' : '😭';
+          text += `→ ${emoji}\n`;
+          
+          text += `\n#モンスト\n#モンスト専用ガチャシミュレーター`;
+          return text;
+        }
+      }, [results, actualOrbs]);
+
+      const handleSimulate = useCallback(() => {
+        setIsRunning(true);
+        setProgress(0);
+        setResults(null);
+
+        setTimeout(() => {
+          let result;
+          const rateDecimal = Math.round(targetRate * 10) / 1000;
+          
+          if (mode === 'orb') {
+            result = runOrbSimulation(targetCount, rateDecimal, numSimulations, initialFragments, setProgress);
+            result.config.actualOrbs = actualOrbs;
+          } else {
+            result = runProbabilitySimulation(orbLimit, rateDecimal, numSimulations, initialFragments, setProgress);
+            result.config.desiredCount = desiredCount;
+          }
+          
+          result.config.targetRateDisplay = targetRate;
+          setResults({ ...result, mode });
+          setIsRunning(false);
+          setProgress(100);
+        }, 50);
+      }, [mode, targetCount, actualOrbs, orbLimit, desiredCount, targetRate, numSimulations, initialFragments]);
+
+      const formatNumber = (n) => n.toLocaleString('ja-JP');
+
+      // 獲得確率表の表示範囲を計算
+      const getProbabilityTableRange = useCallback((obtainedData, desiredCount) => {
+        if (!obtainedData) return { rows: [] };
+        const { cumulativeProbabilities, probabilities, max } = obtainedData;
+        const displayBefore = 3;
+        const displayAfter = 7;
+        let start = Math.max(0, desiredCount - displayBefore);
+        let end = Math.min(max + 1, desiredCount + displayAfter);
+        if (end - start < 10) end = Math.min(max + 1, start + 10);
+        const rows = [];
+        for (let i = start; i < end; i++) {
+          rows.push({
+            count: i,
+            prob: probabilities[i] || 0,
+            cumProb: cumulativeProbabilities[i] || 0,
+            isTarget: i === desiredCount
+          });
+        }
+        return { start, end, rows };
+      }, []);
+
+      // 運勢計算
+      const luckPercentile = useMemo(() => {
+        if (!results || results.mode !== 'orb' || actualOrbs <= 0) return null;
+        return results.calculateLuckPercentile(actualOrbs);
+      }, [results, actualOrbs]);
+
+      const luckMessage = useMemo(() => {
+        if (luckPercentile === null) return null;
+        return getLuckMessage(luckPercentile);
+      }, [luckPercentile]);
+
+      const rateOptions = [0.4, 0.6, 0.9, 1.2, 1.8];
+
+      return (
+        <div style={{
+          minHeight: '100vh',
+          background: 'linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%)',
+          fontFamily: '"Reggae One", "Helvetica Neue", Arial, sans-serif',
+          color: '#fff',
+          padding: '20px',
+          boxSizing: 'border-box'
+        }}>
+          <style>{`
+            * { box-sizing: border-box; }
+            
+            .glass-card {
+              background: rgba(255, 255, 255, 0.05);
+              backdrop-filter: blur(10px);
+              border: 1px solid rgba(255, 255, 255, 0.1);
+              border-radius: 20px;
+              padding: 24px;
+              margin-bottom: 20px;
+            }
+            
+            .input-group { margin-bottom: 28px; }
+            .input-label { display: block; margin-bottom: 12px; font-weight: 700; color: rgba(255, 255, 255, 0.9); font-size: 14px; }
+            
+            .mode-tabs { display: flex; background: rgba(0, 0, 0, 0.3); border-radius: 16px; padding: 4px; margin-bottom: 24px; }
+            .mode-tab { flex: 1; padding: 14px 12px; border: none; background: transparent; color: rgba(255, 255, 255, 0.6); font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; border-radius: 12px; transition: all 0.3s ease; line-height: 1.3; }
+            .mode-tab.active { background: linear-gradient(135deg, #ffd700, #ff8c00); color: #1a1a2e; box-shadow: 0 4px 15px rgba(255, 140, 0, 0.4); }
+            .mode-tab:not(.active):hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+            
+            .slider-container { position: relative; }
+            .slider-with-input { display: flex; align-items: center; gap: 12px; }
+            .slider-input { padding: 10px 12px; border: 2px solid rgba(255, 255, 255, 0.1); border-radius: 10px; background: rgba(0, 0, 0, 0.3); color: #fff; font-size: 20px; font-weight: 900; text-align: center; font-family: inherit; -webkit-appearance: none; -moz-appearance: textfield; }
+            .slider-input:focus { outline: none; border-color: #ffd700; box-shadow: 0 0 15px rgba(255, 215, 0, 0.3); }
+            .slider-input::-webkit-outer-spin-button, .slider-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+            .slider-input-unit { font-size: 14px; color: rgba(255, 255, 255, 0.7); min-width: 20px; }
+            .slider-wrapper { flex: 1; position: relative; padding-bottom: 28px; }
+            .slider { -webkit-appearance: none; appearance: none; width: 100%; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.1); outline: none; cursor: pointer; }
+            .slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 24px; height: 24px; border-radius: 50%; background: linear-gradient(135deg, #ffd700 0%, #ff8c00 100%); cursor: pointer; box-shadow: 0 4px 15px rgba(255, 140, 0, 0.5); }
+            .slider::-moz-range-thumb { width: 24px; height: 24px; border-radius: 50%; background: linear-gradient(135deg, #ffd700 0%, #ff8c00 100%); cursor: pointer; border: none; }
+            .slider-ticks-overlay { position: absolute; left: 0; right: 0; top: 16px; height: 24px; }
+            .slider-tick-item { position: absolute; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; }
+            .tick-mark { width: 2px; height: 8px; background: rgba(255, 255, 255, 0.4); }
+            .tick-label { font-size: 11px; color: rgba(255, 255, 255, 0.5); margin-top: 2px; }
+            
+            .simulate-btn { width: 100%; padding: 18px; background: linear-gradient(135deg, #ff6b35 0%, #f7931e 50%, #ffd700 100%); border: none; border-radius: 16px; color: #1a1a2e; font-size: 20px; font-weight: 900; cursor: pointer; transition: all 0.3s ease; letter-spacing: 2px; font-family: inherit; box-shadow: 0 6px 30px rgba(255, 107, 53, 0.4); }
+            .simulate-btn:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 8px 40px rgba(255, 107, 53, 0.6); }
+            .simulate-btn:disabled { opacity: 0.7; cursor: not-allowed; }
+            
+            .progress-bar { width: 100%; height: 8px; background: rgba(255, 255, 255, 0.1); border-radius: 4px; overflow: hidden; margin-top: 12px; }
+            .progress-fill { height: 100%; background: linear-gradient(90deg, #ffd700, #ff6b35); transition: width 0.3s ease; }
+            
+            .result-number { font-size: 48px; font-weight: 900; background: linear-gradient(135deg, #ffd700, #ff6b35); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+            .result-label { color: rgba(255, 255, 255, 0.7); font-size: 14px; margin-bottom: 8px; }
+            .result-subtext { color: rgba(255, 255, 255, 0.5); font-size: 16px; margin-top: 4px; }
+            .config-summary { font-size: 11px; color: rgba(255, 255, 255, 0.5); margin-bottom: 12px; }
+            .highlight-text { color: #ffd700; font-weight: 700; }
+            .stat-explanation { font-size: 11px; color: rgba(255, 255, 255, 0.5); margin-top: 4px; }
+            
+            .luck-result { margin-top: 20px; padding: 20px; border-radius: 16px; text-align: center; }
+            .luck-emoji { font-size: 48px; margin-bottom: 8px; }
+            .luck-percentile { font-size: 28px; font-weight: 900; }
+            .luck-message { font-size: 18px; font-weight: 700; margin-top: 4px; }
+            .luck-detail { font-size: 13px; color: rgba(255, 255, 255, 0.6); margin-top: 8px; }
+            
+            .curve-chart-container, .bar-chart-container { margin-top: 24px; padding: 20px; background: rgba(0, 0, 0, 0.3); border-radius: 16px; }
+            .chart-title { font-size: 16px; font-weight: 700; margin-bottom: 4px; }
+            .chart-subtitle { font-size: 12px; color: rgba(255, 255, 255, 0.5); margin-bottom: 16px; }
+            .curve-svg, .bar-svg { width: 100%; height: auto; }
+            
+            .curve-legend, .bar-legend { display: flex; justify-content: center; gap: 20px; margin-top: 16px; }
+            .legend-item { display: flex; align-items: center; gap: 8px; font-size: 12px; color: rgba(255, 255, 255, 0.7); }
+            .legend-line { width: 20px; height: 3px; border-radius: 2px; }
+            .legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+            .legend-box { width: 14px; height: 14px; border-radius: 3px; }
+            
+            .curve-insight { margin-top: 16px; }
+            .insight-row { display: flex; justify-content: space-between; padding: 10px 14px; background: rgba(255, 255, 255, 0.05); border-radius: 8px; margin-bottom: 8px; }
+            .insight-label { font-size: 13px; color: rgba(255, 255, 255, 0.7); }
+            .insight-value { font-size: 14px; font-weight: 700; color: #fff; }
+            .insight-value.good { color: #4ade80; }
+            .insight-value.bad { color: #f87171; }
+            
+            .rate-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+            .rate-btn { padding: 12px 16px; background: rgba(255, 255, 255, 0.1); border: 2px solid rgba(255, 255, 255, 0.1); border-radius: 10px; color: #fff; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer; transition: all 0.3s ease; }
+            .rate-btn.active { background: linear-gradient(135deg, #ffd700, #ff8c00); border-color: transparent; color: #1a1a2e; }
+            
+            .breakdown-item { display: flex; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.1); }
+            .breakdown-item:last-child { border-bottom: none; }
+            .breakdown-label { color: rgba(255, 255, 255, 0.7); font-size: 14px; }
+            .breakdown-value { font-weight: 700; font-size: 14px; }
+            
+            .inline-input-group { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 15px; }
+            .inline-input { width: 80px; padding: 10px 12px; background: rgba(0, 0, 0, 0.3); border: 2px solid rgba(255, 255, 255, 0.1); border-radius: 8px; color: #ffd700; font-size: 16px; font-weight: 700; text-align: center; font-family: inherit; }
+            .inline-input:focus { outline: none; border-color: #ffd700; }
+            
+            .helper-text { font-size: 12px; color: rgba(255, 255, 255, 0.5); margin-top: 8px; }
+            .helper-box { margin-top: 8px; padding: 10px 14px; background: rgba(255, 215, 0, 0.1); border: 1px solid rgba(255, 215, 0, 0.3); border-radius: 8px; font-size: 12px; color: #ffd700; }
+            
+            .toggle-btn { background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.2); color: rgba(255, 255, 255, 0.8); padding: 10px 20px; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 13px; margin-bottom: 16px; }
+            
+            .prob-table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+            .prob-table th, .prob-table td { padding: 10px 8px; text-align: center; border-bottom: 1px solid rgba(255, 255, 255, 0.1); }
+            .prob-table th { font-size: 11px; color: rgba(255, 255, 255, 0.5); font-weight: 600; }
+            .prob-table tr.target-row { background: rgba(255, 215, 0, 0.15); }
+            .prob-bar { height: 6px; background: rgba(255, 255, 255, 0.1); border-radius: 3px; overflow: hidden; }
+            .prob-bar-fill { height: 100%; border-radius: 3px; }
+            
+            .tweet-btn { width: 100%; margin-top: 16px; padding: 14px; background: linear-gradient(135deg, #1DA1F2, #0d8ecf); border: none; border-radius: 12px; color: #fff; font-size: 15px; font-weight: 700; cursor: pointer; font-family: inherit; display: flex; align-items: center; justify-content: center; gap: 8px; }
+            
+            .footer-section { text-align: center; margin-top: 40px; padding-top: 24px; border-top: 1px solid rgba(255, 255, 255, 0.1); }
+            .footer-info { color: rgba(255, 255, 255, 0.5); font-size: 12px; margin-bottom: 24px; }
+            .footer-contact { background: rgba(255, 255, 255, 0.05); border-radius: 12px; padding: 20px; margin-bottom: 20px; border: 1px solid rgba(255, 255, 255, 0.1); }
+            .footer-author { font-size: 14px; font-weight: 700; margin-bottom: 12px; color: rgba(255, 255, 255, 0.9); }
+            .footer-links { display: flex; gap: 12px; justify-content: center; margin-bottom: 16px; }
+            .footer-link { display: flex; align-items: center; gap: 6px; padding: 10px 16px; border-radius: 8px; text-decoration: none; font-size: 13px; font-weight: 700; }
+            .footer-link-twitter { background: rgba(29, 161, 242, 0.2); color: #1DA1F2; border: 1px solid rgba(29, 161, 242, 0.3); }
+            .footer-link-youtube { background: rgba(255, 0, 0, 0.2); color: #FF6666; border: 1px solid rgba(255, 0, 0, 0.3); }
+            .footer-inquiry { font-size: 12px; color: rgba(255, 255, 255, 0.6); line-height: 1.6; }
+            .footer-disclaimer { font-size: 10px; color: rgba(255, 255, 255, 0.4); line-height: 1.6; margin-bottom: 16px; }
+            .footer-copyright { font-size: 11px; color: rgba(255, 255, 255, 0.3); }
+          `}</style>
+
+          <div style={{ maxWidth: '500px', margin: '0 auto' }}>
+            {/* ヘッダー */}
+            <div style={{ textAlign: 'center', marginBottom: '30px' }}>
+              <p style={{
+                color: '#ffd700',
+                fontSize: '14px',
+                fontWeight: 700,
+                margin: '0 0 8px 0',
+                padding: '6px 16px',
+                background: 'rgba(255, 215, 0, 0.15)',
+                borderRadius: '20px',
+                display: 'inline-block',
+                border: '1px solid rgba(255, 215, 0, 0.3)'
+              }}>
+                ✨ ホシ玉・キュピーン対応 ✨
+              </p>
+              <h1 style={{
+                fontSize: '24px',
+                fontWeight: 900,
+                margin: '12px 0 0 0',
+                background: 'linear-gradient(135deg, #ffd700, #ff6b35)',
+                WebkitBackgroundClip: 'text',
+                WebkitTextFillColor: 'transparent',
+                backgroundClip: 'text',
+                lineHeight: 1.3
+              }}>
+                モンスト専用<br />ガチャシミュレーター
+              </h1>
+            </div>
+
+            {/* モード切替 */}
+            <div className="mode-tabs">
+              <button className={`mode-tab ${mode === 'orb' ? 'active' : ''}`} onClick={() => { setMode('orb'); setResults(null); }}>
+                オーブが"何個"あれば<br />引けるか計算
+              </button>
+              <button className={`mode-tab ${mode === 'probability' ? 'active' : ''}`} onClick={() => { setMode('probability'); setResults(null); }}>
+                所持オーブ数で"何体"<br />引けるか計算
+              </button>
+            </div>
+
+            {/* 入力カード */}
+            <div className="glass-card">
+              <h2 style={{ fontSize: '16px', fontWeight: 700, marginTop: 0, marginBottom: '8px' }}>ガチャ設定</h2>
+              <p style={{ fontSize: '11px', color: 'rgba(255, 255, 255, 0.5)', marginTop: '0', marginBottom: '20px' }}>※ 入力は半角数字でお願いします</p>
+
+              {mode === 'orb' ? (
+                <>
+                  <div className="input-group">
+                    <label className="input-label">獲得数</label>
+                    <SliderWithTicks value={targetCount} onChange={setTargetCount} min={1} max={20} ticks={[1, 5, 10, 15, 20]} unit="体" inputWidth="70px" />
+                  </div>
+
+                  <div className="input-group">
+                    <label className="input-label">実際に使ったオーブ数（任意）</label>
+                    <NumberInput value={actualOrbs} onChange={setActualOrbs} min={0} max={99999} unit="個" inputWidth="120px" helperText="💡 入力するとあなたの運勢を判定します！" allowZero={true} />
+                  </div>
+                </>
+              ) : (
+                <div className="input-group">
+                  <label className="input-label">あなたは</label>
+                  <div className="inline-input-group">
+                    <span>オーブ</span>
+                    <input type="text" inputMode="numeric" className="inline-input" style={{ width: '100px' }} value={orbLimit}
+                      onFocus={e => e.target.value = ''}
+                      onChange={e => { const val = e.target.value; if (val === '' || /^\d+$/.test(val)) setOrbLimit(val === '' ? '' : parseInt(val)); }}
+                      onBlur={e => { const num = parseInt(e.target.value) || 5; setOrbLimit(Math.max(5, Math.min(20000, num))); }}
+                    />
+                    <span>個で</span>
+                    <input type="text" inputMode="numeric" className="inline-input" style={{ width: '60px' }} value={desiredCount}
+                      onFocus={e => e.target.value = ''}
+                      onChange={e => { const val = e.target.value; if (val === '' || /^\d+$/.test(val)) setDesiredCount(val === '' ? '' : parseInt(val)); }}
+                      onBlur={e => { const num = parseInt(e.target.value) || 1; setDesiredCount(Math.max(1, Math.min(20, num))); }}
+                    />
+                    <span>体欲しい！</span>
+                  </div>
+                  <p className="helper-text">ガチャ{formatNumber(Math.floor((orbLimit || 0) / 5))}連分</p>
+                </div>
+              )}
+
+              {/* 排出率 */}
+              <div className="input-group">
+                <label className="input-label">排出率</label>
+                <div className="rate-buttons">
+                  {rateOptions.map(rate => (
+                    <button key={rate} className={`rate-btn ${targetRate === rate ? 'active' : ''}`} onClick={() => setTargetRate(rate)}>{rate}%</button>
+                  ))}
+                </div>
+              </div>
+
+              {/* ホシ玉のカケラ */}
+              <div className="input-group">
+                <label className="input-label">ホシ玉のカケラ（現在の所持数）</label>
+                <SliderWithTicks value={initialFragments} onChange={setInitialFragments} min={0} max={49} ticks={[0, 10, 20, 30, 40, 49]} unit="個" inputWidth="70px" />
+                <p className="helper-text">50個でホシ玉ガチャ1回分</p>
+              </div>
+
+              {/* 詳細設定 */}
+              <button className="toggle-btn" onClick={() => setShowAdvanced(!showAdvanced)}>
+                {showAdvanced ? '▲ 詳細設定を閉じる' : '▼ 詳細設定'}
+              </button>
+
+              {showAdvanced && (
+                <div className="input-group">
+                  <label className="input-label">シミュレーション回数</label>
+                  <NumberInput value={numSimulations} onChange={setNumSimulations} min={100} max={100000} unit="回" inputWidth="120px" />
+                  <p className="helper-text">回数が多いほど精度が上がりますが、計算に時間がかかります</p>
+                </div>
+              )}
+
+              <button className="simulate-btn" onClick={handleSimulate} disabled={isRunning}>
+                {isRunning ? '計算中...' : 'シミュレーション開始'}
+              </button>
+
+              {isRunning && <div className="progress-bar"><div className="progress-fill" style={{ width: `${progress}%` }} /></div>}
+            </div>
+
+            {/* 結果表示: オーブ計算モード */}
+            {results && results.mode === 'orb' && (
+              <>
+                <div className="glass-card" style={{ background: 'linear-gradient(135deg, rgba(255, 215, 0, 0.1), rgba(255, 107, 53, 0.1))', borderColor: 'rgba(255, 215, 0, 0.3)' }}>
+                  <div style={{ textAlign: 'center' }}>
+                    <div className="config-summary">排出率 {results.config.targetRateDisplay}% / 獲得 {results.config.targetCount}体 / カケラ {results.config.initialFragments}個</div>
+                    <div className="result-label">必要オーブ数（期待値）</div>
+                    <div className="result-number">{formatNumber(Math.round(results.orbs.mean))}個</div>
+                    <div className="result-subtext">{formatNumber(Math.round(results.orbs.mean / 5))}連分</div>
+                  </div>
+
+                  {luckPercentile !== null && luckMessage && (
+                    <div className="luck-result" style={{ background: luckMessage.bg, border: `2px solid ${luckMessage.color}` }}>
+                      <div className="luck-emoji">{luckMessage.emoji}</div>
+                      <div className="luck-percentile" style={{ color: luckMessage.color }}>{luckMessage.prefix}{luckPercentile <= 50 ? luckPercentile.toFixed(1) : (100 - luckPercentile).toFixed(1)}%</div>
+                      <div className="luck-message" style={{ color: luckMessage.color }}>{luckMessage.text}</div>
+                      <div className="luck-detail">あなたの結果: {formatNumber(actualOrbs)}個使用</div>
+                    </div>
+                  )}
+                  
+                  <button className="tweet-btn" onClick={() => shareToTwitter(generateTweetText())}>
+                    <span style={{ fontSize: '18px' }}>𝕏</span>結果をポストする
+                  </button>
+                </div>
+
+                <div className="glass-card">
+                  <h3 style={{ fontSize: '16px', fontWeight: 700, marginTop: 0, marginBottom: '20px' }}>統計データ</h3>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '24px' }}>
+                    <div>
+                      <div className="result-label">中央値</div>
+                      <div style={{ fontSize: '24px', fontWeight: 700 }}>{formatNumber(results.orbs.median)}個</div>
+                      <div className="stat-explanation">半数がこの個数以下で達成</div>
+                    </div>
+                    <div>
+                      <div className="result-label">運の振れ幅</div>
+                      <div style={{ fontSize: '18px', fontWeight: 700 }}>
+                        <span style={{ color: '#4ade80' }}>{formatNumber(results.orbs.min)}個</span>
+                        <span style={{ color: 'rgba(255,255,255,0.4)', margin: '0 6px' }}>〜</span>
+                        <span style={{ color: '#f87171' }}>{formatNumber(results.orbs.max)}個</span>
+                      </div>
+                      <div className="stat-explanation">最も運が良い人 〜 最も運が悪い人</div>
+                    </div>
+                  </div>
+                  <CurveDistributionChart curvePoints={results.orbs.curvePoints} mean={results.orbs.mean} percentiles={results.orbs.percentiles} min={results.orbs.min} max={results.orbs.max} actualOrbs={actualOrbs} luckPercentile={luckPercentile} />
+                </div>
+
+                <div className="glass-card">
+                  <h3 style={{ fontSize: '16px', fontWeight: 700, marginTop: 0, marginBottom: '16px' }}>入手経路内訳（平均）</h3>
+                  <div className="breakdown-item"><span className="breakdown-label">通常ガチャから</span><span className="breakdown-value">{results.breakdown.normalTarget.toFixed(2)}体</span></div>
+                  <div className="breakdown-item"><span className="breakdown-label">ホシ玉ガチャから</span><span className="breakdown-value">{results.breakdown.hoshitamaTarget.toFixed(2)}体</span></div>
+                  <div className="breakdown-item"><span className="breakdown-label">キュピーンから</span><span className="breakdown-value">{results.breakdown.cupeen.toFixed(2)}体</span></div>
+                </div>
+              </>
+            )}
+
+            {/* 結果表示: 確率計算モード */}
+            {results && results.mode === 'probability' && (() => {
+              const desiredProb = results.obtained.cumulativeProbabilities[results.config.desiredCount] || 0;
+              const probLuck = getProbabilityLuckMessage(desiredProb);
+              const tableData = getProbabilityTableRange(results.obtained, results.config.desiredCount);
+              
+              return (
+                <>
+                  <div className="glass-card" style={{ background: `linear-gradient(135deg, ${probLuck.color}20, ${probLuck.color}10)`, borderColor: `${probLuck.color}50` }}>
+                    <div style={{ textAlign: 'center' }}>
+                      <div className="config-summary">排出率 {results.config.targetRateDisplay}% / オーブ {formatNumber(results.config.orbLimit)}個 / カケラ {results.config.initialFragments}個</div>
+                      <div style={{ marginBottom: '16px' }}>
+                        <div className="result-label">平均獲得数</div>
+                        <div className="result-number">{results.obtained.mean.toFixed(2)}体</div>
+                      </div>
+                      <div style={{ padding: '16px', background: 'rgba(0,0,0,0.2)', borderRadius: '12px' }}>
+                        <div style={{ fontSize: '14px', color: 'rgba(255, 255, 255, 0.7)', marginBottom: '4px' }}>希望の獲得数 <span className="highlight-text">{results.config.desiredCount}体</span> の達成率</div>
+                        <div style={{ fontSize: '36px', fontWeight: 900, color: probLuck.color }}>{desiredProb.toFixed(1)}%</div>
+                        <div style={{ fontSize: '40px', marginTop: '8px' }}>{probLuck.emoji}</div>
+                        <div style={{ fontSize: '18px', color: probLuck.color, fontWeight: 700, marginTop: '4px' }}>{probLuck.text}</div>
+                      </div>
+                      <button className="tweet-btn" onClick={() => shareToTwitter(generateTweetText())}><span style={{ fontSize: '18px' }}>𝕏</span>結果をポストする</button>
+                    </div>
+                  </div>
+
+                  <div className="glass-card">
+                    <BarChart histogram={results.obtained.histogram} desiredCount={results.config.desiredCount} />
+                  </div>
+
+                  <div className="glass-card">
+                    <h3 style={{ fontSize: '16px', fontWeight: 700, marginTop: 0, marginBottom: '8px' }}>獲得確率表</h3>
+                    <table className="prob-table">
+                      <thead><tr><th>獲得数</th><th>ちょうど</th><th>以上</th><th></th></tr></thead>
+                      <tbody>
+                        {tableData.rows.map((row) => {
+                          const barColor = row.cumProb >= 90 ? '#22c55e' : row.cumProb >= 70 ? '#4ade80' : row.cumProb >= 50 ? '#fbbf24' : row.cumProb >= 30 ? '#fb923c' : '#f87171';
+                          return (
+                            <tr key={row.count} className={row.isTarget ? 'target-row' : ''}>
+                              <td style={{ color: row.isTarget ? '#ffd700' : '#fff', fontSize: row.isTarget ? '18px' : '14px', fontWeight: row.isTarget ? 900 : 700 }}>{row.count}体</td>
+                              <td style={{ color: 'rgba(255, 255, 255, 0.8)' }}>{row.prob.toFixed(1)}%</td>
+                              <td style={{ color: row.isTarget ? '#ffd700' : barColor, fontSize: row.isTarget ? '18px' : '14px', fontWeight: row.isTarget ? 900 : 700 }}>{row.cumProb.toFixed(1)}%</td>
+                              <td style={{ width: '80px' }}><div className="prob-bar"><div className="prob-bar-fill" style={{ width: `${row.cumProb}%`, background: row.isTarget ? '#ffd700' : barColor }} /></div></td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                    {results.obtained.max > tableData.end && <p style={{ fontSize: '12px', color: 'rgba(255, 255, 255, 0.5)', marginTop: '12px', textAlign: 'center' }}>最大獲得数: {results.obtained.max}体</p>}
+                  </div>
+
+                  <div className="glass-card">
+                    <h3 style={{ fontSize: '16px', fontWeight: 700, marginTop: 0, marginBottom: '16px' }}>入手経路内訳（平均）</h3>
+                    <div className="breakdown-item"><span className="breakdown-label">通常ガチャから</span><span className="breakdown-value">{results.breakdown.normalTarget.toFixed(2)}体</span></div>
+                    <div className="breakdown-item"><span className="breakdown-label">ホシ玉ガチャから</span><span className="breakdown-value">{results.breakdown.hoshitamaTarget.toFixed(2)}体</span></div>
+                    <div className="breakdown-item"><span className="breakdown-label">キュピーンから</span><span className="breakdown-value">{results.breakdown.cupeen.toFixed(2)}体</span></div>
+                  </div>
+                </>
+              );
+            })()}
+
+            {results && <div style={{ textAlign: 'center', fontSize: '11px', color: 'rgba(255, 255, 255, 0.4)', marginBottom: '20px' }}>※ {formatNumber(results.config.numSimulations)} 回のシミュレーション結果</div>}
+
+            {/* フッター */}
+            <div className="footer-section">
+              <div className="footer-info">
+                <p>ホシ玉のカケラ 50個 = ホシ玉ガチャ 1回</p>
+                <p>キュピーン発動率: 1〜3回目 1% / 4回目以降 25%</p>
+              </div>
+              <div className="footer-contact">
+                <p className="footer-author">製作: ゆきざぶろう</p>
+                <div className="footer-links">
+                  <a href="https://www.twitter.com/namekosnow3" target="_blank" rel="noopener noreferrer" className="footer-link footer-link-twitter"><span>𝕏</span> @namekosnow3</a>
+                  <a href="https://www.youtube.com/@namekosnow3" target="_blank" rel="noopener noreferrer" className="footer-link footer-link-youtube"><span>▶</span> YouTube</a>
+                </div>
+                <p className="footer-inquiry">ご質問・ご要望・バグ報告は<br/><span style={{ color: '#1DA1F2' }}>X (Twitter)</span> のDM・リプライまで</p>
+              </div>
+              <div className="footer-disclaimer">
+                <p>※ 本ツールは非公式のファンメイドツールです</p>
+                <p>※ シミュレーション結果は統計的な推定値です</p>
+              </div>
+              <p className="footer-copyright">© 2025 ゆきざぶろう</p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // アプリをレンダリング
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<MonstGachaSimulator />);
+  </script>
+</body>
+</html>
