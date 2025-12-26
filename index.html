@@ -677,10 +677,12 @@
       const generateTweetText = useCallback(() => {
         if (!results) return '';
         
+        const siteUrl = 'https://namekosnow3.github.io/monster-strike-gacha-simulator/';
+        
         if (results.mode === 'orb') {
           const luckPercentile = actualOrbs > 0 ? results.calculateLuckPercentile(actualOrbs) : null;
-          let text = `【ホシ玉・キュピーン対応！モンスト専用ガチャシミュレーター】\n\n`;
-          text += `排出率${results.config.targetRateDisplay}%のキャラを${results.config.targetCount}体引くには...\n\n`;
+          let text = `《ホシ玉・キュピーン完全対応‼️》\nモンスト専用ガチャシミュレーター\n\n`;
+          text += `排出率${results.config.targetRateDisplay}%のキャラを${results.config.targetCount}体引くには...\n`;
           text += `📊 期待値: ${Math.round(results.orbs.mean).toLocaleString()}個（${Math.round(results.orbs.mean / 5)}連分）\n`;
           text += `📈 中央値: ${results.orbs.median.toLocaleString()}個\n`;
           
@@ -694,20 +696,20 @@
             text += `→ ${luckPercentile <= 50 ? '上位' : '下位'}${displayPercentile.toFixed(1)}% ${luckText}\n`;
           }
           
-          text += `\n#モンスト\n#モンスト専用ガチャシミュレーター`;
+          text += `\n⬇️ シミュレーターはこちらをタップ\n${siteUrl}\n\n#モンスト`;
           return text;
         } else {
           const desiredProb = results.obtained.cumulativeProbabilities[results.config.desiredCount] || 0;
-          let text = `【ホシ玉・キュピーン対応！モンスト専用ガチャシミュレーター】\n\n`;
+          let text = `《ホシ玉・キュピーン完全対応‼️》\nモンスト専用ガチャシミュレーター\n\n`;
           text += `排出率${results.config.targetRateDisplay}%のキャラを\n`;
-          text += `オーブ${results.config.orbLimit.toLocaleString()}個で引くと...\n\n`;
+          text += `オーブ${results.config.orbLimit.toLocaleString()}個で引くと...\n`;
           text += `📊 平均獲得数: ${results.obtained.mean.toFixed(2)}体\n`;
           text += `🎯 ${results.config.desiredCount}体の達成率: ${desiredProb.toFixed(1)}%\n`;
           
           const emoji = desiredProb >= 80 ? '😆' : desiredProb >= 60 ? '😊' : desiredProb >= 40 ? '🙂' : desiredProb >= 20 ? '😞' : '😭';
           text += `→ ${emoji}\n`;
           
-          text += `\n#モンスト\n#モンスト専用ガチャシミュレーター`;
+          text += `\n⬇️ シミュレーターはこちらをタップ\n${siteUrl}\n\n#モンスト`;
           return text;
         }
       }, [results, actualOrbs]);
